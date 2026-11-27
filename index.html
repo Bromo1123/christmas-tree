@@ -34,7 +34,190 @@
         100% { background-position: 0% 200%; }
       }
     </style>
-    <script type="module" crossorigin src="./assets/index-CZPyPNxJ.js"></script>
+    
+<script type="module">
+const gate = document.createElement("section");
+
+gate.style.cssText = `
+    position:fixed;inset:0;z-index:999999;
+    display:grid;place-items:center;
+    background:radial-gradient(ellipse at center,
+    #252332,#070b18 75%);
+    color:#f5d99a;text-align:center;
+    font-family:serif;
+`;
+
+gate.innerHTML = `
+<form id="unlock-form" style="
+    width:min(340px,82vw);
+    padding:32px;box-sizing:border-box;
+    border:1px solid #aa915955;
+    border-radius:18px;
+    background:#101320;
+    box-shadow:0 0 80px #d9aa3022">
+
+    <div style="font-size:60px">🎄</div>
+
+    <div style="font-size:13px;letter-spacing:4px">
+        CHRISTMAS MEMORIES
+    </div>
+
+    <h1 style="font-size:35px;font-style:italic">
+        Merry Christmas
+    </h1>
+
+    <p style="font-size:14px;line-height:2">
+        愿今夜的星光，落在你身旁。<br>
+        这里珍藏着一些特别的回忆。
+    </p>
+
+    <input id="unlock-password"
+        type="password"
+        placeholder="请输入专属密码"
+        autocomplete="off"
+        required
+        style="width:100%;box-sizing:border-box;
+        padding:14px;border:1px solid #bca36b;
+        border-radius:8px;background:#070b18;
+        color:#fff;text-align:center">
+
+    <button id="unlock-button" type="submit"
+        style="width:100%;margin-top:16px;
+        padding:14px;border:0;border-radius:8px;
+        background:#d9bd7e;color:#211b10;
+        cursor:pointer;font-size:15px">
+        开启圣诞回忆
+    </button>
+
+    <p id="unlock-status"
+        style="font-size:12px;min-height:20px"
+        aria-live="polite"></p>
+</form>
+`;
+
+document.body.appendChild(gate);
+
+const form = document.getElementById("unlock-form");
+const field = document.getElementById("unlock-password");
+const status = document.getElementById("unlock-status");
+const button = document.getElementById("unlock-button");
+
+async function decode(value) {
+    if (value && value.__type === "Blob") {
+        if (!value.data.startsWith("data:")) {
+            throw new Error("无效的照片数据");
+        }
+        const blob = await (
+            await fetch(value.data)
+        ).blob();
+
+        return value.name
+            ? new File([blob], value.name, {
+                type: value.mimeType
+            })
+            : blob;
+    }
+
+    if (Array.isArray(value)) {
+        return Promise.all(value.map(decode));
+    }
+
+    if (value && typeof value === "object") {
+        const result = {};
+        for (const [k, v] of Object.entries(value)) {
+            result[k] = await decode(v);
+        }
+        return result;
+    }
+
+    return value;
+}
+
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+
+    const password = field.value;
+    field.value = "";
+    status.textContent = "正在解锁圣诞回忆……";
+
+    try {
+        const response = await fetch("./memories.enc");
+        if (!response.ok) {
+            throw new Error("加密相册下载失败");
+        }
+
+        const data = new Uint8Array(
+            await response.arrayBuffer()
+        );
+
+        const salt = data.slice(0, 16);
+        const iv = data.slice(16, 28);
+        const encrypted = data.slice(28);
+
+        const material = await crypto.subtle.importKey(
+            "raw",
+            new TextEncoder().encode(password),
+            "PBKDF2",
+            false,
+            ["deriveKey"]
+        );
+
+        const key = await crypto.subtle.deriveKey(
+            {
+                name: "PBKDF2",
+                salt,
+                iterations: 600000,
+                hash: "SHA-256"
+            },
+            material,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["decrypt"]
+        );
+
+        const plain = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv },
+            key,
+            encrypted
+        );
+
+        const photos = await decode(
+            JSON.parse(new TextDecoder().decode(plain))
+        );
+
+        if (!Array.isArray(photos) ||
+            !photos.every(p =>
+                p.id && p.blob instanceof Blob)) {
+            throw new Error("照片格式无效");
+        }
+
+        globalThis.__ctPrivateGallery = new Map(
+            photos.map(p => [p.id, p])
+        );
+
+        status.textContent = "解锁成功，正在开启圣诞树……";
+
+        await import("./assets/index-private.js");
+
+        gate.remove();
+
+    } catch (error) {
+        console.error(error);
+        status.textContent =
+            error.name === "OperationError"
+                ? "密码错误或加密文件损坏，请重试。"
+                : "加载失败，请检查部署文件。";
+
+        button.disabled = false;
+        field.focus();
+    }
+});
+
+window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+});
+</script>
     <link rel="stylesheet" crossorigin href="./assets/index-BeE7YxDE.css">
   </head>
   <body>
